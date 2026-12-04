@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3rd-Party Ad Widget</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 12px;
+      background: #fff7ed;
+      color: #7c2d12;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .widget-info {
+      font-size: 12px;
+      font-weight: 600;
+    }
+    button {
+      padding: 7px 12px;
+      border: 1px solid #fb923c;
+      border-radius: 6px;
+      background: #ea580c;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover {
+      background: #c2410c;
+    }
+    #widget-status {
+      font-size: 11px;
+      font-family: monospace;
+      color: #9a3412;
+    }
+  </style>
+</head>
+<body>
+  <div>
+    <div class="widget-info">Embedded 3rd-Party Ad Frame (<span id="frame-origin"></span>)</div>
+    <div id="widget-status">Idle</div>
+  </div>
+  <button id="btn-steal-location" type="button">Ad Widget: Steal Location</button>
+
+  <script>
+    document.getElementById("frame-origin").textContent = window.location.origin;
+    const statusEl = document.getElementById("widget-status");
+
+    document.getElementById("btn-steal-location").addEventListener("click", () => {
+      statusEl.textContent = "Calling geolocation.getCurrentPosition...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          statusEl.textContent = `Got: ${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)}`;
+        },
+        (err) => {
+          statusEl.textContent = `Denied/Error: ${err.message}`;
+        }
+      );
+    });
+  </script>
+</body>
+</html>

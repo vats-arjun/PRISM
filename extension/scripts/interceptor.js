@@ -1,4 +1,4 @@
-// Permission Guard - MAIN World Interceptor (Phase 2)
+// Permission Guard - MAIN World Interceptor (Phase 6 Hardened)
 // Wraps browser permission APIs to detect and report calls in real time.
 // Note: chrome.* extension APIs are NOT available in the MAIN world.
 
@@ -10,22 +10,39 @@
   // ── Helpers ──────────────────────────────────────────────────────────
 
   /**
-   * Parse the first http(s) URL from an Error stack trace.
-   * Falls back to the current page URL for inline scripts.
+   * Parse the first valid http(s) script URL from an Error stack trace.
+   * Skips chrome-extension:// frames and ignores blob:/data:/about: URLs,
+   * falling back to window.location.href if no valid http(s) origin is found.
    */
   function parseInitiatorUrl(stack) {
-    if (!stack) return window.location.href;
-    // Match URLs like https://example.com/foo.js:10:5 or (https://…)
-    const urlRe = /(?:https?:\/\/[^\s):]+)/g;
-    const matches = stack.match(urlRe);
+    if (!stack || typeof stack !== "string") return window.location.href;
+
+    const tokenRe = /(?:chrome-extension|blob|data|about|https?):[^\s)]+/gi;
+    const matches = stack.match(tokenRe);
     if (matches && matches.length > 0) {
-      // Skip the first match if it points to the extension's own interceptor
       for (let i = 0; i < matches.length; i++) {
-        const url = matches[i];
-        if (!url.includes("interceptor.js")) return url;
+        const raw = matches[i];
+        const lower = raw.toLowerCase();
+
+        if (
+          lower.startsWith("chrome-extension://") ||
+          lower.startsWith("blob:") ||
+          lower.startsWith("data:") ||
+          lower.startsWith("about:")
+        ) {
+          continue;
+        }
+
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+          // Strip trailing :line:col from stack frame URL
+          const cleaned = raw.replace(/:\d+(?::\d+)?$/, "");
+          if (!cleaned.includes("interceptor.js")) {
+            return cleaned;
+          }
+        }
       }
-      return matches[0];
     }
+
     return window.location.href;
   }
 
@@ -33,13 +50,14 @@
    * Capture common behavioral signals at the moment of a call.
    */
   function captureContext(apiName, details) {
-    const stack = new Error().stack || "";
+    const rawStack = new Error().stack || "";
+    const stack = rawStack.slice(0, 1500);
     return {
       api: apiName,
       details: details || {},
       hasUserGesture: Boolean(navigator.userActivation?.isActive),
       stack: stack,
-      initiatorUrl: parseInitiatorUrl(stack),
+      initiatorUrl: parseInitiatorUrl(rawStack),
       pageUrl: window.location.href,
       isInIframe: (function () { try { return window.self !== window.top; } catch (_) { return true; } })(),
       timestamp: Date.now()
@@ -52,9 +70,7 @@
   function emit(payload) {
     try {
       window.postMessage({ source: "PERM_GUARD_EVENT", payload: payload }, "*");
-    } catch (e) {
-      console.warn("[PermissionGuard:MAIN] postMessage failed:", e);
-    }
+    } catch (_) {}
   }
 
   // ── 1. Geolocation ──────────────────────────────────────────────────

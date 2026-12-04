@@ -4,29 +4,94 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Permission Guard</title>
+  <link rel="stylesheet" href="../terms-analyzer/termsCard.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <div class="popup-wrap">
 
-    <!-- ── Header ─────────────────────────────────────────────── -->
-    <header class="pg-header">
-      <div class="pg-header-top">
-        <span class="pg-logo">🛡 Permission Guard</span>
-        <span id="hdr-score-pill" class="score-pill score-pill--safe hidden">Safe</span>
-      </div>
-      <div class="pg-header-meta">
-        <span id="hdr-domain" class="hdr-domain">—</span>
-        <span id="hdr-category" class="category-pill hidden"></span>
-      </div>
-    </header>
+    <!-- ── Top Dashboard Tabs ────────────────────────────────── -->
+    <nav class="dash-tabs" role="tablist" aria-label="Permission Guard views">
+      <button
+        id="tab-btn-permissions"
+        class="dash-tab active"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="panel-permissions"
+      >
+        Permissions <span id="tab-perm-badge" class="tab-badge hidden">0</span>
+      </button>
+      <button
+        id="tab-btn-terms"
+        class="dash-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-terms"
+      >
+        Terms &amp; Policy
+      </button>
+    </nav>
 
-    <!-- ── Event list ─────────────────────────────────────────── -->
-    <main id="event-list" class="event-list">
-      <p class="empty-state">Loading…</p>
-    </main>
+    <!-- ── Tab 1: Permissions Dashboard ──────────────────────── -->
+    <section id="panel-permissions" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-permissions">
+      <header class="pg-header">
+        <div class="pg-header-top">
+          <span class="pg-logo">🛡 Permission Guard</span>
+          <span id="hdr-score-pill" class="score-pill score-pill--safe hidden">Safe</span>
+        </div>
+        <div class="pg-header-meta">
+          <span id="hdr-domain" class="hdr-domain">—</span>
+          <span id="hdr-category" class="category-pill hidden"></span>
+          <span id="hdr-trusted-pill" class="trusted-pill hidden">Trusted Site (Alerts Muted)</span>
+        </div>
+        <div class="pg-header-actions">
+          <button id="btn-trust-toggle" class="hdr-btn hdr-btn--trust" type="button">Trust Site</button>
+          <button id="btn-clear-log" class="hdr-btn hdr-btn--clear" type="button">Clear Log</button>
+        </div>
+      </header>
+
+      <main id="event-list" class="event-list">
+        <p class="empty-state">Loading…</p>
+      </main>
+    </section>
+
+    <!-- ── Tab 2: Terms & Policy Analyzer ────────────────────── -->
+    <section id="panel-terms" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-terms">
+      <div class="terms-toolbar">
+        <button type="button" id="terms-analyze-btn" class="hdr-btn hdr-btn--primary">Analyze Page</button>
+        <button type="button" id="paste-toggle-btn" class="hdr-btn">Paste policy text</button>
+        <button type="button" id="toggle-settings-btn" class="hdr-btn">Settings</button>
+      </div>
+
+      <section id="paste-panel" class="sg-panel hidden" aria-label="Analyze pasted policy">
+        <textarea id="manual-policy-text" rows="4" placeholder="Paste Terms & Conditions or Privacy Policy text here..."></textarea>
+        <button type="button" id="analyze-manual-btn" class="sg-btn sg-btn-primary">Analyze pasted text</button>
+      </section>
+
+      <section id="settings-panel" class="sg-panel hidden" aria-label="Terms Analyzer settings">
+        <p class="sg-backend-note">
+          AI clause analysis uses your Permission Guard backend (<code>localhost:4000</code>) and automatically falls back to the offline local analyzer when unavailable.
+        </p>
+
+        <label class="sg-checkbox-row">
+          <input id="auto-prompt-toggle" type="checkbox" />
+          <span>Show brief automatically when checking "I agree to Terms"</span>
+        </label>
+
+        <div class="sg-settings-actions">
+          <button type="button" id="save-settings-btn" class="sg-btn sg-btn-primary">Save</button>
+          <span id="settings-status" class="sg-status-msg"></span>
+        </div>
+      </section>
+
+      <div id="card-root">
+        <div class="sg-loading">Click <strong>Analyze Page</strong> or wait while reading terms &amp; privacy policy…</div>
+      </div>
+    </section>
 
   </div>
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

@@ -1,20 +1,26 @@
-// Permission Guard - ISOLATED World Bridge (Phase 2)
-// Receives postMessage events from MAIN world, enriches them with page
-// context and click tracking, and forwards to the background service worker.
+// Permission Guard - ISOLATED World Bridge (Phase 6 Hardened)
+// Receives postMessage events from MAIN world, throttles floods, enriches
+// with truncated live page context, and forwards to the background service worker.
 
 (function () {
   "use strict";
 
   console.log("[PermissionGuard:ISOLATED] Loaded");
 
-  // ── Click Tracking (capture phase) ─────────────────────────────────
+  const DEDUP_WINDOW_MS = 1500;
+  const MAX_EVENTS_PER_PAGE = 100;
 
   let lastClick = null;
+  let forwardedCount = 0;
+  const recentEvents = new Map(); // `${api}|${initiatorUrl}` -> lastSentTimestamp
+
+  // ── Click Tracking (capture phase) ─────────────────────────────────
 
   document.addEventListener(
     "click",
     (e) => {
       const el = e.target;
+      if (!el || typeof el.getAttribute !== "function") return;
       const rawText = (el.innerText || el.getAttribute("aria-label") || "").trim();
       lastClick = {
         text: rawText.slice(0, 60),
@@ -22,35 +28,42 @@
         timestamp: Date.now()
       };
     },
-    true // capture phase
+    true
   );
 
-  // ── Page Context Helpers ───────────────────────────────────────────
+  // ── Helpers ────────────────────────────────────────────────────────
 
-  function getPageContext() {
-    const descMeta = document.querySelector('meta[name="description"]');
-    const headingEls = document.querySelectorAll("h1, h2");
-    const headings = [];
-    for (let i = 0; i < headingEls.length && headings.length < 3; i++) {
-      const txt = (headingEls[i].textContent || "").trim().slice(0, 100);
-      if (txt) headings.push(txt);
-    }
-
-    let lastClickInfo = null;
+  function getLastClickContext() {
     if (lastClick && Date.now() - lastClick.timestamp <= 5000) {
-      lastClickInfo = {
-        text: lastClick.text,
+      return {
+        text: String(lastClick.text || "").slice(0, 60),
         tag: lastClick.tag,
         msAgo: Date.now() - lastClick.timestamp
       };
     }
+    return null;
+  }
 
-    return {
-      title: document.title || "",
-      description: descMeta ? (descMeta.content || "") : "",
-      headings: headings,
-      lastClicked: lastClickInfo
-    };
+  function shouldThrottle(payload) {
+    if (forwardedCount >= MAX_EVENTS_PER_PAGE) {
+      return true;
+    }
+
+    const now = Date.now();
+    const dedupKey = `${payload.api || "unknown"}|${payload.initiatorUrl || ""}`;
+    const prevTs = recentEvents.get(dedupKey);
+
+    if (prevTs !== undefined && now - prevTs < DEDUP_WINDOW_MS) {
+      return true;
+    }
+
+    if (recentEvents.size > 200) {
+      recentEvents.clear();
+    }
+
+    recentEvents.set(dedupKey, now);
+    forwardedCount += 1;
+    return false;
   }
 
   // ── Message Listener ───────────────────────────────────────────────
@@ -58,7 +71,7 @@
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
 
-    // Phase 1 keepalive ping — forward as before
+    // Phase 1 keepalive ping
     if (event.data?.source === "PERM_GUARD_PING") {
       if (!chrome.runtime?.id) return;
       try {
@@ -73,39 +86,59 @@
       return;
     }
 
-    // Phase 2 permission events
+    // Phase 2+ permission events
     if (event.data?.source === "PERM_GUARD_EVENT") {
       const payload = event.data.payload;
       if (!payload) return;
 
-      // Guard: skip if the extension context was invalidated (e.g. after reload)
-      if (!chrome.runtime?.id) return;
+      // Guard: skip if extension context was invalidated (no console.warn to keep error card clean)
+      if (!chrome.runtime?.id) {
+        return;
+      }
 
+      if (shouldThrottle(payload)) {
+        return;
+      }
+
+      // Live DOM scrape at event time with strict truncation limits
       let context = {};
       try {
-        context = getPageContext();
-      } catch (ctxErr) {
-        // DOM may not be accessible on special pages (chrome://, about:, etc.)
-        console.warn("[PermissionGuard:ISOLATED] getPageContext failed:", ctxErr);
+        const descMeta = document.querySelector('meta[name="description"]');
+        const headingEls = document.querySelectorAll("h1, h2");
+        const headings = [];
+        for (let i = 0; i < headingEls.length && headings.length < 3; i++) {
+          const txt = (headingEls[i].innerText || headingEls[i].textContent || "")
+            .trim()
+            .slice(0, 100);
+          if (txt) headings.push(txt);
+        }
+
+        const rawDesc = descMeta
+          ? (descMeta.getAttribute("content") || descMeta.content || "")
+          : "";
+
+        context = {
+          title: String(document.title || "").trim().slice(0, 150),
+          description: String(rawDesc).trim().slice(0, 300),
+          headings: headings,
+          lastClicked: getLastClickContext()
+        };
+      } catch (_) {
+        // DOM may not be accessible on restricted/special pages
       }
 
       let enriched;
       try {
         enriched = Object.assign({}, payload, context);
-      } catch (assignErr) {
-        // Fallback: send the raw payload without context enrichment
+      } catch (_) {
         enriched = Object.assign({}, payload);
       }
 
       try {
         chrome.runtime
           .sendMessage({ type: "PERM_GUARD_EVENT", data: enriched })
-          .catch(() => {
-            // Ignore transient errors (service worker not ready, port closed, etc.)
-          });
-      } catch (_) {
-        // Extension context may have been synchronously invalidated.
-      }
+          .catch(() => {});
+      } catch (_) {}
     }
   });
 })();

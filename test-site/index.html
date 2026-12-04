@@ -83,7 +83,10 @@
 <body>
 
   <!-- Dynamic heading so the categorizer picks up the simulated type -->
-  <h1 id="main-heading">Permission Guard Test Page</h1>
+  <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+    <h1 id="main-heading">Permission Guard Test Page</h1>
+    <a href="terms-demo.html" style="font-size: 13px; font-weight: 600; color: #2563eb; text-decoration: none;">Open Terms &amp; Policy Demo →</a>
+  </div>
   <p>Select a site type to simulate, then click the permission buttons and
      check the extension popup to verify scores change accordingly.</p>
 
@@ -124,6 +127,17 @@
   <div class="btn-group">
     <button id="btn-no-gesture" type="button">⏳ Auto-Trigger Location (No User Gesture)</button>
   </div>
+
+  <h2>Rapid-Fire Flood Test</h2>
+  <div class="btn-group">
+    <button id="btn-flood" type="button">⚡ Trigger 10x Rapid Permission Probes</button>
+  </div>
+
+  <h2>3rd-Party Iframe Test</h2>
+  <p class="sim-hint" style="margin-top: 0; margin-bottom: 10px;">
+    Embedded from the alternate local origin (<code id="iframe-origin-label"></code>) to simulate a cross-origin ad iframe:
+  </p>
+  <iframe id="third-party-frame" style="width: 100%; height: 68px; border: 1px solid #fdba74; border-radius: 8px; margin-bottom: 16px;" allow="geolocation"></iframe>
 
   <div id="log">Test log will appear here…</div>
 
@@ -223,6 +237,32 @@
         );
       }, 6000);
     });
+
+    // ── 7. Rapid-Fire Flood Test ────────────────────────────────────
+    document.getElementById("btn-flood").addEventListener("click", async () => {
+      log("⚡ Firing 10x rapid navigator.permissions.query({ name: 'geolocation' }) calls…");
+      const promises = [];
+      for (let i = 0; i < 10; i++) {
+        promises.push(navigator.permissions.query({ name: "geolocation" }));
+      }
+      try {
+        const results = await Promise.all(promises);
+        log(`✅ Completed 10x probes (final state: ${results[0]?.state}). Check popup — throttle should collapse into 1 event.`);
+      } catch (err) {
+        log("❌ Flood probe error: " + err.message);
+      }
+    });
+
+    // ── 8. Cross-Origin 3rd-Party Iframe Setup ──────────────────────
+    (function setupThirdPartyIframe() {
+      const host = window.location.hostname;
+      const altHost = host === "127.0.0.1" ? "localhost" : "127.0.0.1";
+      const port = window.location.port || "3000";
+      const proto = window.location.protocol === "https:" ? "https:" : "http:";
+      const iframeUrl = `${proto}//${altHost}:${port}/third-party-widget.html`;
+      document.getElementById("third-party-frame").src = iframeUrl;
+      document.getElementById("iframe-origin-label").textContent = `${proto}//${altHost}:${port}`;
+    })();
   </script>
 </body>
 </html>

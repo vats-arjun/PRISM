@@ -2,17 +2,21 @@
   "manifest_version": 3,
   "name": "Permission Guard",
   "version": "0.1.0",
-  "description": "Detects and scores excessive website permission requests in real time.",
+  "description": "Detects and scores excessive website permission requests and analyzes Terms & Privacy policies in real time.",
   "permissions": [
     "storage",
     "activeTab",
-    "tabs"
+    "tabs",
+    "scripting"
   ],
   "host_permissions": [
-    "http://localhost:4000/*"
+    "http://localhost:4000/*",
+    "https://*/*",
+    "http://*/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
   "action": {
     "default_popup": "popup/popup.html"
@@ -31,6 +35,26 @@
       "run_at": "document_start",
       "all_frames": true,
       "world": "ISOLATED"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["scripts/overlay.js"],
+      "world": "ISOLATED",
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["scripts/terms-content.js"],
+      "world": "ISOLATED",
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["terms-analyzer/*"],
+      "matches": ["<all_urls>"]
     }
   ]
 }

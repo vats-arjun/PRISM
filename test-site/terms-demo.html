@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BreezeWeather — Sign Up &amp; Terms Demo</title>
+  <meta name="description" content="Local weather forecast and daily rain alerts for your city." />
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      margin: 0;
+      padding: 28px 16px;
+    }
+    .nav-bar {
+      max-width: 920px;
+      margin: 0 auto 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .nav-link {
+      font-size: 13px;
+      font-weight: 600;
+      color: #2563eb;
+      text-decoration: none;
+    }
+    .nav-link:hover { text-decoration: underline; }
+    .layout {
+      max-width: 920px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 780px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p.lead { margin: 0 0 16px; font-size: 13px; color: #475569; }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #1e293b;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+    .policy-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #334155;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .signup-form {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .signup-form input[type="email"] {
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .consent-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .demo-submit {
+      border: none;
+      background: #2563eb;
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .preview-note {
+      font-size: 12px;
+      color: #64748b;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="nav-bar">
+    <a class="nav-link" href="index.html">← Back to Permission Guard Test Page</a>
+  </div>
+
+  <div class="layout">
+    <section class="panel">
+      <h1 id="site-heading">BreezeWeather — Sign Up</h1>
+      <p class="lead">Switch scenarios below to test how Permission Guard's <strong>Terms &amp; Policy</strong> tab and auto-prompt checkbox analyze real Terms &amp; Privacy clauses.</p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-scenario="weather">1. Weather App (Ad Location)</button>
+        <button type="button" class="tab-btn" data-scenario="shop">2. Shopping Store (Routine)</button>
+        <button type="button" class="tab-btn" data-scenario="unclear">3. Incomplete Policy</button>
+      </div>
+
+      <div id="policy-container" class="policy-box" data-scopeguard-policy>
+        We may collect precise geolocation information and share it with selected third-party advertising partners to provide personalized advertising. We track your browsing activity across partner apps using cookies and pixels to deliver targeted ads. We may retain certain information after account termination where required for legitimate business purposes.
+      </div>
+
+      <form class="signup-form" id="demo-form">
+        <input type="email" placeholder="you@example.com" required />
+        <label class="consent-row">
+          <input type="checkbox" id="agree-checkbox" />
+          <span>I agree to the <a href="#policy-container">Terms &amp; Privacy Policy</a></span>
+        </label>
+        <button type="submit" class="demo-submit">Create Account</button>
+      </form>
+    </section>
+
+    <aside class="panel">
+      <p class="preview-note">Scenario Details &amp; Extension Instructions:</p>
+      <div id="scopeguard-preview" style="font-size: 13px; color: #334155; line-height: 1.55;"></div>
+    </aside>
+  </div>
+
+  <script type="module" src="terms-demo.js"></script>
+</body>
+</html>
