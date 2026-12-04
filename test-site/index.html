@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta id="meta-desc" name="description" content="A local test page for exercising every Permission Guard API interception hook.">
+  <title id="page-title">Permission Guard Test Page</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 680px;
+      margin: 32px auto;
+      padding: 0 20px;
+      color: #1e293b;
+    }
+    h1 { margin-bottom: 6px; }
+    h2 { margin-top: 24px; margin-bottom: 8px; font-size: 15px; color: #475569; }
+    p  { color: #64748b; margin-bottom: 12px; font-size: 13px; }
+
+    /* ── Site Simulator ─────────────────────────────────── */
+    .simulator-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 24px;
+    }
+    .simulator-bar label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .simulator-bar select {
+      flex: 1;
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      background: #fff;
+    }
+    .sim-hint {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: -16px;
+      margin-bottom: 20px;
+    }
+
+    /* ── Buttons ───────────────────────────────────────── */
+    .btn-group { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+    button {
+      padding: 9px 15px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #fff;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background-color 0.12s;
+    }
+    button:hover  { background: #f1f5f9; }
+    button:active { background: #e2e8f0; }
+
+    /* ── Log ───────────────────────────────────────────── */
+    #log {
+      margin-top: 20px;
+      padding: 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      max-height: 320px;
+      overflow-y: auto;
+      color: #334155;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Dynamic heading so the categorizer picks up the simulated type -->
+  <h1 id="main-heading">Permission Guard Test Page</h1>
+  <p>Select a site type to simulate, then click the permission buttons and
+     check the extension popup to verify scores change accordingly.</p>
+
+  <!-- ── Site Type Simulator ─────────────────────────────────────── -->
+  <div class="simulator-bar">
+    <label for="site-preset">🎭 Simulate Site Type:</label>
+    <select id="site-preset">
+      <option value="default">— Default (Unknown) —</option>
+      <option value="news">News/Blog — "Daily Tech News &amp; Blog"</option>
+      <option value="communication">Communication — "Team Video Call &amp; Meeting"</option>
+      <option value="maps">Maps/Delivery — "City Maps &amp; Live Delivery Tracker"</option>
+      <option value="ecommerce_tryon">E-Commerce (Virtual Try-On) — "StyleShop — Virtual Glasses Try-On"</option>
+      <option value="ecommerce_checkout">E-Commerce (Checkout) — "StyleShop — Secure Order Checkout"</option>
+    </select>
+  </div>
+  <p class="sim-hint">ℹ️ Changing the preset updates the page &lt;title&gt; and &lt;h1&gt; so the
+     Permission Guard categorizer sees the new context. Open a fresh popup after each change.</p>
+
+  <!-- ── Test Buttons ────────────────────────────────────────────── -->
+  <h2>Media &amp; Location</h2>
+  <div class="btn-group">
+    <button id="btn-camera-mic" type="button">📷 Request Camera &amp; Mic</button>
+    <button id="btn-location"   type="button">📍 Get Location</button>
+  </div>
+
+  <h2>Notifications &amp; Clipboard</h2>
+  <div class="btn-group">
+    <button id="btn-notifications" type="button">🔔 Request Notifications</button>
+    <button id="btn-clipboard"     type="button">📋 Read Clipboard</button>
+  </div>
+
+  <h2>Permissions API</h2>
+  <div class="btn-group">
+    <button id="btn-perm-query" type="button">🔎 Silent Permission Probe</button>
+  </div>
+
+  <h2>No-Gesture Scenario</h2>
+  <div class="btn-group">
+    <button id="btn-no-gesture" type="button">⏳ Auto-Trigger Location (No User Gesture)</button>
+  </div>
+
+  <div id="log">Test log will appear here…</div>
+
+  <script>
+    // ── Site Preset Simulator ───────────────────────────────────────
+
+    const PRESETS = {
+      default:       { title: "Permission Guard Test Page",          h1: "Permission Guard Test Page",          desc: "A local test page for exercising every Permission Guard API interception hook." },
+      news:          { title: "Daily Tech News & Blog",              h1: "Daily Tech News & Blog",              desc: "Latest technology articles and blog posts." },
+      communication: { title: "Team Video Call & Meeting",           h1: "Team Video Call & Meeting",           desc: "Video conferencing and team chat platform." },
+      maps:          { title: "City Maps & Live Delivery Tracker",   h1: "City Maps & Live Delivery Tracker",   desc: "Real-time maps, directions, and delivery tracking." },
+      ecommerce_tryon:    { title: "StyleShop — Virtual Glasses Try-On",  h1: "StyleShop — Virtual Glasses Try-On",  desc: "Try on sunglasses live using your webcam." },
+      ecommerce_checkout: { title: "StyleShop — Secure Order Checkout",   h1: "StyleShop — Secure Order Checkout",   desc: "Enter your shipping address and credit card to complete your order." }
+    };
+
+    document.getElementById("site-preset").addEventListener("change", (e) => {
+      const preset = PRESETS[e.target.value] || PRESETS.default;
+      document.title = preset.title;
+      document.getElementById("page-title").textContent   = preset.title;
+      document.getElementById("main-heading").textContent = preset.h1;
+      document.getElementById("meta-desc").content        = preset.desc;
+      log(`🎭 Switched to preset: ${preset.title}`);
+      log("   ↳ Open or re-open the extension popup after the next permission call to see the new score.");
+    });
+
+    // ── Test Log ────────────────────────────────────────────────────
+
+    const logEl = document.getElementById("log");
+    function log(msg) {
+      const ts = new Date().toLocaleTimeString();
+      logEl.textContent += `\n[${ts}] ${msg}`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    // ── 1. Camera & Mic ─────────────────────────────────────────────
+    document.getElementById("btn-camera-mic").addEventListener("click", async () => {
+      log("Requesting getUserMedia({ video: true, audio: true })…");
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        log("✅ Got media stream: " + stream.getTracks().map(t => t.kind).join(", "));
+        stream.getTracks().forEach(t => t.stop());
+      } catch (err) {
+        log("❌ getUserMedia error: " + err.message);
+      }
+    });
+
+    // ── 2. Geolocation ──────────────────────────────────────────────
+    document.getElementById("btn-location").addEventListener("click", () => {
+      log("Requesting geolocation.getCurrentPosition…");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => log("✅ Position: " + pos.coords.latitude + ", " + pos.coords.longitude),
+        (err) => log("❌ Geolocation error: " + err.message)
+      );
+    });
+
+    // ── 3. Notifications ────────────────────────────────────────────
+    document.getElementById("btn-notifications").addEventListener("click", async () => {
+      log("Requesting Notification.requestPermission…");
+      try {
+        const result = await Notification.requestPermission();
+        log("✅ Notification permission: " + result);
+      } catch (err) {
+        log("❌ Notification error: " + err.message);
+      }
+    });
+
+    // ── 4. Clipboard ────────────────────────────────────────────────
+    document.getElementById("btn-clipboard").addEventListener("click", async () => {
+      log("Requesting clipboard.readText…");
+      try {
+        const text = await navigator.clipboard.readText();
+        log("✅ Clipboard text: " + JSON.stringify(text.slice(0, 80)));
+      } catch (err) {
+        log("❌ Clipboard error: " + err.message);
+      }
+    });
+
+    // ── 5. Silent Permissions Probe ─────────────────────────────────
+    document.getElementById("btn-perm-query").addEventListener("click", async () => {
+      log("Calling permissions.query({ name: 'geolocation' })…");
+      try {
+        const status = await navigator.permissions.query({ name: "geolocation" });
+        log("✅ Permission state: " + status.state);
+      } catch (err) {
+        log("❌ permissions.query error: " + err.message);
+      }
+    });
+
+    // ── 6. No-Gesture Auto-Trigger ──────────────────────────────────
+    document.getElementById("btn-no-gesture").addEventListener("click", () => {
+      log("⏳ Will call geolocation.getCurrentPosition in 6 seconds (no gesture)…");
+      setTimeout(() => {
+        log("Calling geolocation.getCurrentPosition NOW (gesture should be expired)…");
+        navigator.geolocation.getCurrentPosition(
+          (pos) => log("✅ Position (no gesture): " + pos.coords.latitude + ", " + pos.coords.longitude),
+          (err) => log("❌ Geolocation error (no gesture): " + err.message)
+        );
+      }, 6000);
+    });
+  </script>
+</body>
+</html>

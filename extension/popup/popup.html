@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Permission Guard</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-wrap">
+
+    <!-- ── Header ─────────────────────────────────────────────── -->
+    <header class="pg-header">
+      <div class="pg-header-top">
+        <span class="pg-logo">🛡 Permission Guard</span>
+        <span id="hdr-score-pill" class="score-pill score-pill--safe hidden">Safe</span>
+      </div>
+      <div class="pg-header-meta">
+        <span id="hdr-domain" class="hdr-domain">—</span>
+        <span id="hdr-category" class="category-pill hidden"></span>
+      </div>
+    </header>
+
+    <!-- ── Event list ─────────────────────────────────────────── -->
+    <main id="event-list" class="event-list">
+      <p class="empty-state">Loading…</p>
+    </main>
+
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+{
+  "_comment": "Permission risk matrix — values: Expected | Conditional | Excessive",
+  "News/Blog": {
+    "camera":            "Excessive",
+    "microphone":        "Excessive",
+    "geolocation":       "Excessive",
+    "notifications":     "Conditional",
+    "clipboard":         "Excessive",
+    "permissions_query": "Conditional"
+  },
+  "E-Commerce": {
+    "camera":            "Excessive",
+    "microphone":        "Excessive",
+    "geolocation":       "Conditional",
+    "notifications":     "Conditional",
+    "clipboard":         "Conditional",
+    "permissions_query": "Conditional"
+  },
+  "Communication": {
+    "camera":            "Expected",
+    "microphone":        "Expected",
+    "geolocation":       "Excessive",
+    "notifications":     "Expected",
+    "clipboard":         "Conditional",
+    "permissions_query": "Expected"
+  },
+  "Maps/Delivery": {
+    "camera":            "Excessive",
+    "microphone":        "Excessive",
+    "geolocation":       "Expected",
+    "notifications":     "Expected",
+    "clipboard":         "Excessive",
+    "permissions_query": "Expected"
+  },
+  "Productivity": {
+    "camera":            "Conditional",
+    "microphone":        "Conditional",
+    "geolocation":       "Excessive",
+    "notifications":     "Conditional",
+    "clipboard":         "Expected",
+    "permissions_query": "Expected"
+  },
+  "Social Media": {
+    "camera":            "Conditional",
+    "microphone":        "Conditional",
+    "geolocation":       "Conditional",
+    "notifications":     "Expected",
+    "clipboard":         "Conditional",
+    "permissions_query": "Expected"
+  },
+  "Entertainment": {
+    "camera":            "Excessive",
+    "microphone":        "Excessive",
+    "geolocation":       "Excessive",
+    "notifications":     "Conditional",
+    "clipboard":         "Excessive",
+    "permissions_query": "Conditional"
+  },
+  "Finance/Banking": {
+    "camera":            "Conditional",
+    "microphone":        "Excessive",
+    "geolocation":       "Excessive",
+    "notifications":     "Conditional",
+    "clipboard":         "Conditional",
+    "permissions_query": "Expected"
+  },
+  "Developer/Tools": {
+    "camera":            "Conditional",
+    "microphone":        "Conditional",
+    "geolocation":       "Conditional",
+    "notifications":     "Conditional",
+    "clipboard":         "Expected",
+    "permissions_query": "Expected"
+  },
+  "Unknown": {
+    "camera":            "Conditional",
+    "microphone":        "Conditional",
+    "geolocation":       "Conditional",
+    "notifications":     "Conditional",
+    "clipboard":         "Conditional",
+    "permissions_query": "Conditional"
+  }
+}
