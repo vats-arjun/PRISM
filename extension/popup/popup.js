@@ -69,7 +69,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       analyzeActiveTabTerms();
     }
     if (isHygiene) {
-      loadHygieneState();
+      loadHygieneState({ scanActiveTab: true });
     }
   }
 
@@ -445,8 +445,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     microphone: "Microphone",
     geolocation: "Location",
     notifications: "Notifications",
-    clipboard: "Clipboard"
+    clipboard: "Clipboard",
+    logged_in: "Logged In"
   };
+
+  function makeHygienePill(perm) {
+    const cls = perm === "logged_in" ? "hygiene-perm-pill hygiene-perm-pill--login" : "hygiene-perm-pill";
+    return createEl("span", cls, PERMISSION_LABELS[perm] || perm);
+  }
 
   function createEl(tag, className, text) {
     const el = document.createElement(tag);
@@ -514,9 +520,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         const permsRow = createEl("div", "hygiene-perms");
         for (const perm of site.permissions || []) {
-          permsRow.appendChild(
-            createEl("span", "hygiene-perm-pill", PERMISSION_LABELS[perm] || perm)
-          );
+          permsRow.appendChild(makeHygienePill(perm));
         }
         card.appendChild(permsRow);
 
@@ -568,7 +572,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     hygieneActiveListEl.replaceChildren();
     if (activeSites.length === 0) {
       hygieneActiveListEl.appendChild(
-        createEl("p", "hygiene-empty", "No sites with granted permissions tracked yet.")
+        createEl("p", "hygiene-empty", "No logged-in or permission-holding sites tracked yet.")
       );
     } else {
       for (const site of activeSites) {
@@ -584,9 +588,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const bottom = createEl("div", "hygiene-active-bottom");
         const permsRow = createEl("div", "hygiene-perms");
         for (const perm of site.permissions || []) {
-          permsRow.appendChild(
-            createEl("span", "hygiene-perm-pill", PERMISSION_LABELS[perm] || perm)
-          );
+          permsRow.appendChild(makeHygienePill(perm));
         }
         bottom.appendChild(permsRow);
 
@@ -620,7 +622,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  async function loadHygieneState() {
+  async function loadHygieneState({ scanActiveTab = false } = {}) {
+    if (scanActiveTab && tabId != null && /^https?:\/\//i.test(tabUrl)) {
+      await sendMessageAsync({
+        type: "PERM_GUARD_SCAN_ACTIVE_HYGIENE",
+        tabId,
+        url: tabUrl
+      });
+    }
     const resp = await sendMessageAsync({ type: "PERM_GUARD_GET_HYGIENE" });
     if (resp?.ok) {
       renderHygieneState(resp);

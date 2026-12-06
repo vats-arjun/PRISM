@@ -830,8 +830,118 @@ const PERMISSION_LABELS = {
   microphone: "Microphone",
   geolocation: "Location",
   notifications: "Notifications",
-  clipboard: "Clipboard"
+  clipboard: "Clipboard",
+  logged_in: "Logged In"
 };
+
+const AUTH_FLOW_TTL_MS = 2 * 60 * 1000;
+const recentAuthFlows = new Map(); // registrableDomain -> timestamp
+
+const AUTH_URL_RE = /^(?:account|accounts|login|signin|auth|sso|id)\.|\/(?:login|signin|sign-in|log-in|oauth|authorize)(?:[/?#]|$)/i;
+const COOKIE_IGNORE_RE = /^(?:_ga|_gid|_gat|_gcl|_fbp|_fbc|__cf|cf_|awsalb|optanon|onetrust|cookieconsent|cc_cookie|euconsent|intercom|hubspot|amplitude|mixpanel|mp_|ajs_|_hj|datadome|ak_bmsc|bm_sz|bm_sv|csrf|xsrf|_csrf|__cf_bm|nid|aec|socs|consent|geoip|wmf-|__stripe|ts01|incap_ses|visid_incap)/i;
+const STRONG_AUTH_COOKIE_RE = /(?:^|[._-])(?:auth|authn|authz|user_?session|logged_?in|sso|oidc|oauth|jwt|id_?token|access_?token|refresh_?token|remember_?(?:me|token)|next-auth|gh_sess|dotcom_user|__host-.*(?:auth|sess|tok)|__secure-.*(?:auth|sess|tok)|mdb[-_].*(?:auth|sess|tok)|atlas[-_].*(?:auth|sess|tok))(?:$|[._-])/i;
+const GENERIC_SESSION_COOKIE_RE = /(?:^|[._-])(?:session|sess|sessid|sid|login|connect\.sid|phpsessid|jsessionid|asp\.net_sessionid|__session)(?:$|[._-])/i;
+const FALSY_COOKIE_VALUES = new Set(["", "0", "false", "no", "null", "undefined", "none", "logged_out"]);
+
+function isAuthPageUrl(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    return AUTH_URL_RE.test(`${parsed.hostname}${parsed.pathname}`);
+  } catch (_) {
+    return false;
+  }
+}
+
+function recordAuthFlow(urlOrHost) {
+  const host = urlOrHost?.includes("://") ? safeHostname(urlOrHost) : String(urlOrHost || "");
+  const root = registrableDomain(host);
+  if (root) {
+    recentAuthFlows.set(root, Date.now());
+  }
+}
+
+function hasRecentAuthFlow(hostname) {
+  const root = registrableDomain(hostname);
+  if (!root) return false;
+  const ts = recentAuthFlows.get(root);
+  if (!ts) return false;
+  if (Date.now() - ts > AUTH_FLOW_TTL_MS) {
+    recentAuthFlows.delete(root);
+    return false;
+  }
+  return true;
+}
+
+async function detectAuthenticatedLogin({ url, hostname, loginSignals = {} }) {
+  if (!url || !hostname) return false;
+  if (loginSignals.hasPasswordField || loginSignals.isAuthPage || isAuthPageUrl(url)) {
+    return false;
+  }
+
+  let hasStrongAuthCookie = false;
+  let hasGenericSessionCookie = false;
+  let hasNonIgnoredHttpOnlyCookie = false;
+
+  try {
+    if (chrome.cookies?.getAll) {
+      const cookies = await chrome.cookies.getAll({ url });
+      const nowSec = Date.now() / 1000;
+
+      for (const c of cookies) {
+        if (!c?.name || COOKIE_IGNORE_RE.test(c.name)) continue;
+        if (c.expirationDate && c.expirationDate < nowSec) continue;
+        const val = String(c.value ?? "").trim().toLowerCase();
+        if (FALSY_COOKIE_VALUES.has(val)) continue;
+
+        if (STRONG_AUTH_COOKIE_RE.test(c.name)) {
+          hasStrongAuthCookie = true;
+        } else if (GENERIC_SESSION_COOKIE_RE.test(c.name)) {
+          hasGenericSessionCookie = true;
+        }
+        if (c.httpOnly) {
+          hasNonIgnoredHttpOnlyCookie = true;
+        }
+      }
+    }
+  } catch (_) {
+    // Fallback cleanly to DOM/storage/flow signals if cookie API fails
+  }
+
+  if (hasStrongAuthCookie) return true;
+  if (loginSignals.hasStorageAuthKey) return true;
+
+  const hasDomAuthSignal = Boolean(loginSignals.hasLogoutControl || loginSignals.hasAccountUi);
+  const recentFlow = hasRecentAuthFlow(hostname);
+
+  if (hasGenericSessionCookie && (hasDomAuthSignal || recentFlow || hasNonIgnoredHttpOnlyCookie)) {
+    return true;
+  }
+
+  if (hasNonIgnoredHttpOnlyCookie && (hasDomAuthSignal || recentFlow)) {
+    return true;
+  }
+
+  if (loginSignals.hasLogoutControl && (hasGenericSessionCookie || hasNonIgnoredHttpOnlyCookie || recentFlow)) {
+    return true;
+  }
+
+  return false;
+}
+
+function buildStaleNotificationMessage(site, daysUnused) {
+  const perms = Array.isArray(site.permissions) ? site.permissions : [];
+  const isLoggedIn = perms.includes("logged_in");
+  const browserPerms = perms.filter((p) => p !== "logged_in");
+  const permText = formatPermissionSummary(browserPerms);
+
+  if (isLoggedIn && browserPerms.length > 0) {
+    return `You haven't visited ${site.hostname} in ${daysUnused} days. You may still be logged in and it has ${permText} access. Review or log out?`;
+  }
+  if (isLoggedIn) {
+    return `You haven't visited ${site.hostname} in ${daysUnused} days, and you may still be logged in. Review site data or log out?`;
+  }
+  return `You haven't visited ${site.hostname} in ${daysUnused} days, but it still has ${permText || "browser"} access. Review permissions or log out?`;
+}
 
 function formatPermissionSummary(permissions = []) {
   return permissions
@@ -1009,15 +1119,14 @@ async function checkStaleSites({ forceNotify = false } = {}) {
       const cooldownPassed = now - (site.lastNotifiedAt || 0) >= NOTIFY_COOLDOWN_MS;
       if (hygieneSettings.notificationsEnabled && (forceNotify || cooldownPassed)) {
         const daysUnused = Math.max(1, Math.floor(elapsed / DAY_MS));
-        const permText = formatPermissionSummary(site.permissions) || "browser";
         const notifId = `stale|${site.origin}`;
 
         try {
           await chrome.notifications.create(notifId, {
             type: "basic",
             iconUrl: chrome.runtime.getURL("icons/icon128.png"),
-            title: "Unused Site Still Has Permissions",
-            message: `You haven't visited ${site.hostname} in ${daysUnused} days, but it still has ${permText} access. Review permissions or log out?`,
+            title: "Unused Site Still Has Access",
+            message: buildStaleNotificationMessage(site, daysUnused),
             buttons: [
               { title: "Review & Revoke" },
               { title: "Keep / Snooze" }
@@ -1234,19 +1343,79 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // Site Hygiene (Unused Site Permission Reminders) handlers
+  // Site Hygiene (Unused Site Permission & Login Reminders) handlers
+  if (message.type === "PERM_GUARD_LOGIN_ATTEMPT") {
+    recordAuthFlow(message.hostname || message.origin || message.url);
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (message.type === "PERM_GUARD_GRANTED_SNAPSHOT") {
-    const perms = Array.isArray(message.grantedPermissions) ? message.grantedPermissions : [];
-    if (perms.length === 0) {
-      sendResponse({ ok: true, skipped: true });
-      return false;
-    }
-    upsertTrackedSite({
-      origin: message.origin,
-      hostname: message.hostname,
-      permissionsToAdd: perms
-    })
-      .then((entry) => sendResponse({ ok: true, entry }))
+    const perms = Array.isArray(message.grantedPermissions) ? [...message.grantedPermissions] : [];
+    const targetUrl = message.url || sender.tab?.url || message.origin || "";
+    const targetHost = message.hostname || safeHostname(targetUrl);
+
+    (async () => {
+      const isLoggedIn = await detectAuthenticatedLogin({
+        url: targetUrl,
+        hostname: targetHost,
+        loginSignals: message.loginSignals || {}
+      });
+      if (isLoggedIn) {
+        perms.push("logged_in");
+      }
+      if (perms.length === 0) {
+        return { ok: true, skipped: true };
+      }
+      const entry = await upsertTrackedSite({
+        origin: message.origin,
+        hostname: targetHost,
+        permissionsToAdd: perms
+      });
+      return { ok: true, entry };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === "PERM_GUARD_SCAN_ACTIVE_HYGIENE") {
+    const targetTabId = message.tabId;
+    const targetUrl = message.url || "";
+    (async () => {
+      const parsed = parseHttpOrigin(targetUrl);
+      if (!parsed) return { ok: true, skipped: true };
+
+      if (targetTabId != null) {
+        try {
+          const snapResp = await chrome.tabs.sendMessage(
+            targetTabId,
+            { type: "PERM_GUARD_REQUEST_HYGIENE_SNAPSHOT" },
+            { frameId: 0 }
+          );
+          if (snapResp?.ok) {
+            return { ok: true, via: "content_script" };
+          }
+        } catch (_) {
+          // Tab was likely open before extension reload; fall back to cookie inspection below
+        }
+      }
+
+      const isLoggedIn = await detectAuthenticatedLogin({
+        url: targetUrl,
+        hostname: parsed.hostname,
+        loginSignals: {}
+      });
+      if (isLoggedIn) {
+        await upsertTrackedSite({
+          origin: parsed.origin,
+          hostname: parsed.hostname,
+          permissionsToAdd: ["logged_in"]
+        });
+      }
+      return { ok: true, via: "cookies_fallback", isLoggedIn };
+    })()
+      .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
@@ -1374,6 +1543,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     ).catch(() => {});
     console.log(`[PermissionGuard:BG] Cleared events for navigating tab ${tabId}`);
   } else if (changeInfo.status === "complete" && tab?.url) {
+    if (isAuthPageUrl(tab.url)) {
+      recordAuthFlow(tab.url);
+    }
     refreshTrackedSiteVisit(tab.url).catch(() => {});
   }
 });
