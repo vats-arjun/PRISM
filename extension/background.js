@@ -15,6 +15,14 @@ const LLM_TIMEOUT_MS = 12000;
 const TRUSTED_DOMAINS_KEY = "trustedDomains";
 const EXCESSIVE_THRESHOLD = 66;
 
+const TRACKED_SITES_KEY = "trackedSites";
+const HYGIENE_SETTINGS_KEY = "hygieneSettings";
+const DEFAULT_HYGIENE_SETTINGS = { staleDays: 30, notificationsEnabled: true };
+const HYGIENE_ALARM_NAME = "PERM_GUARD_HYGIENE_CHECK";
+const HYGIENE_ALARM_PERIOD_MINUTES = 360;
+const DAY_MS = 86400000;
+const NOTIFY_COOLDOWN_MS = 7 * DAY_MS;
+
 const BOT_GATE_REGEX = /\b(verify you are human|just a moment|enable javascript and cookies|checking your browser|attention required|access denied|cf-challenge|recaptcha|hcaptcha)\b/i;
 
 // Local hostnames to skip for caching (testing environments)
@@ -28,6 +36,7 @@ let matrixCache = null;
 const tabStorageQueues = new Map();
 const inFlightLlmRequests = new Map();
 const termsSessionCache = createSessionPolicyCache(chrome.storage.session);
+let hygieneStorageQueue = Promise.resolve();
 
 // ── Matrix Loader ──────────────────────────────────────────────────────
 
@@ -787,7 +796,7 @@ async function runTermsAnalysisFromScan(scanPayload) {
         ];
       } else if (analysis.status === "unavailable" && candidates.length > 0 && !policyText) {
         analysis.missing_or_unclear = [
-          'Permission Guard found a policy link but could not read its text automatically. Click "View full policy" below or paste the policy text.'
+          'P.R.I.S.M. found a policy link but could not read its text automatically. Click "View full policy" below or paste the policy text.'
         ];
       }
 
@@ -813,6 +822,269 @@ async function clearTermsCacheOnly() {
     await chrome.storage.session.remove(keysToRemove);
   }
 }
+
+// ── Site Hygiene (Unused Site Permission Reminders) ────────────────────
+
+const PERMISSION_LABELS = {
+  camera: "Camera",
+  microphone: "Microphone",
+  geolocation: "Location",
+  notifications: "Notifications",
+  clipboard: "Clipboard"
+};
+
+function formatPermissionSummary(permissions = []) {
+  return permissions
+    .map((p) => PERMISSION_LABELS[p] || p)
+    .join(", ");
+}
+
+function enqueueHygieneStorage(fn) {
+  const next = hygieneStorageQueue.then(fn, fn);
+  hygieneStorageQueue = next.catch(() => {});
+  return next;
+}
+
+function parseHttpOrigin(urlStr) {
+  if (!urlStr || typeof urlStr !== "string") return null;
+  try {
+    const parsed = new URL(urlStr);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return {
+      origin: parsed.origin,
+      hostname: parsed.hostname
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function readHygieneState() {
+  const data = await chrome.storage.local.get([TRACKED_SITES_KEY, HYGIENE_SETTINGS_KEY]);
+  const trackedSites =
+    data[TRACKED_SITES_KEY] && typeof data[TRACKED_SITES_KEY] === "object"
+      ? data[TRACKED_SITES_KEY]
+      : {};
+  const rawSettings =
+    data[HYGIENE_SETTINGS_KEY] && typeof data[HYGIENE_SETTINGS_KEY] === "object"
+      ? data[HYGIENE_SETTINGS_KEY]
+      : {};
+  const staleDaysNum = Number(rawSettings.staleDays);
+  const hygieneSettings = {
+    staleDays: Number.isFinite(staleDaysNum) && staleDaysNum > 0 ? staleDaysNum : DEFAULT_HYGIENE_SETTINGS.staleDays,
+    notificationsEnabled:
+      typeof rawSettings.notificationsEnabled === "boolean"
+        ? rawSettings.notificationsEnabled
+        : DEFAULT_HYGIENE_SETTINGS.notificationsEnabled
+  };
+  return { trackedSites, hygieneSettings };
+}
+
+function computeStaleCount(trackedSites, hygieneSettings, now = Date.now()) {
+  const thresholdMs = hygieneSettings.staleDays * DAY_MS;
+  let count = 0;
+  for (const site of Object.values(trackedSites || {})) {
+    if (!site || typeof site !== "object") continue;
+    if (now - (site.lastVisited || 0) >= thresholdMs && now >= (site.snoozedUntil || 0)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+async function upsertTrackedSite({ origin, hostname, permissionsToAdd = [], now = Date.now() }) {
+  const parsed = parseHttpOrigin(origin);
+  if (!parsed) return null;
+  const cleanPerms = Array.from(
+    new Set(
+      (permissionsToAdd || [])
+        .map((p) => String(p || "").trim().toLowerCase())
+        .filter((p) => p && p !== "permissions_query" && p !== "unknown")
+    )
+  );
+  if (cleanPerms.length === 0) return null;
+
+  return enqueueHygieneStorage(async () => {
+    const { trackedSites } = await readHygieneState();
+    const existing = trackedSites[parsed.origin];
+    const mergedPerms = Array.from(
+      new Set([...(existing?.permissions || []), ...cleanPerms])
+    );
+
+    trackedSites[parsed.origin] = {
+      origin: parsed.origin,
+      hostname: hostname || parsed.hostname || existing?.hostname || parsed.origin,
+      permissions: mergedPerms,
+      firstSeen: existing?.firstSeen || now,
+      lastVisited: now,
+      snoozedUntil: existing?.snoozedUntil || 0,
+      lastNotifiedAt: existing?.lastNotifiedAt || 0
+    };
+
+    await chrome.storage.local.set({ [TRACKED_SITES_KEY]: trackedSites });
+    return trackedSites[parsed.origin];
+  });
+}
+
+async function refreshTrackedSiteVisit(urlStr) {
+  const parsed = parseHttpOrigin(urlStr);
+  if (!parsed) return;
+
+  return enqueueHygieneStorage(async () => {
+    const { trackedSites } = await readHygieneState();
+    const existing = trackedSites[parsed.origin];
+    if (!existing) return;
+
+    const now = Date.now();
+    // Avoid redundant storage writes within 60 seconds for the same site
+    if (now - (existing.lastVisited || 0) < 60000) return;
+
+    trackedSites[parsed.origin] = {
+      ...existing,
+      lastVisited: now
+    };
+    await chrome.storage.local.set({ [TRACKED_SITES_KEY]: trackedSites });
+  });
+}
+
+async function snoozeTrackedSite(origin) {
+  if (!origin) return null;
+  return enqueueHygieneStorage(async () => {
+    const { trackedSites, hygieneSettings } = await readHygieneState();
+    const existing = trackedSites[origin];
+    if (existing) {
+      const now = Date.now();
+      trackedSites[origin] = {
+        ...existing,
+        lastVisited: now,
+        snoozedUntil: now + hygieneSettings.staleDays * DAY_MS
+      };
+      await chrome.storage.local.set({ [TRACKED_SITES_KEY]: trackedSites });
+    }
+    return {
+      trackedSites,
+      hygieneSettings,
+      staleCount: computeStaleCount(trackedSites, hygieneSettings)
+    };
+  });
+}
+
+async function removeTrackedSite(origin) {
+  if (!origin) return null;
+  return enqueueHygieneStorage(async () => {
+    const { trackedSites, hygieneSettings } = await readHygieneState();
+    delete trackedSites[origin];
+    await chrome.storage.local.set({ [TRACKED_SITES_KEY]: trackedSites });
+    return {
+      trackedSites,
+      hygieneSettings,
+      staleCount: computeStaleCount(trackedSites, hygieneSettings)
+    };
+  });
+}
+
+function openSiteSettings(origin) {
+  if (!origin) return Promise.resolve();
+  return chrome.tabs.create({
+    url: `chrome://settings/content/siteDetails?site=${encodeURIComponent(origin)}`
+  });
+}
+
+async function checkStaleSites({ forceNotify = false } = {}) {
+  return enqueueHygieneStorage(async () => {
+    const { trackedSites, hygieneSettings } = await readHygieneState();
+    const now = Date.now();
+    const staleThresholdMs = hygieneSettings.staleDays * DAY_MS;
+    let mutated = false;
+    let staleCount = 0;
+
+    for (const site of Object.values(trackedSites)) {
+      if (!site || typeof site !== "object") continue;
+      const elapsed = now - (site.lastVisited || 0);
+      const isStale = elapsed >= staleThresholdMs && now >= (site.snoozedUntil || 0);
+      if (!isStale) continue;
+
+      staleCount += 1;
+
+      const cooldownPassed = now - (site.lastNotifiedAt || 0) >= NOTIFY_COOLDOWN_MS;
+      if (hygieneSettings.notificationsEnabled && (forceNotify || cooldownPassed)) {
+        const daysUnused = Math.max(1, Math.floor(elapsed / DAY_MS));
+        const permText = formatPermissionSummary(site.permissions) || "browser";
+        const notifId = `stale|${site.origin}`;
+
+        try {
+          await chrome.notifications.create(notifId, {
+            type: "basic",
+            iconUrl: chrome.runtime.getURL("icons/icon128.png"),
+            title: "Unused Site Still Has Permissions",
+            message: `You haven't visited ${site.hostname} in ${daysUnused} days, but it still has ${permText} access. Review permissions or log out?`,
+            buttons: [
+              { title: "Review & Revoke" },
+              { title: "Keep / Snooze" }
+            ],
+            priority: 1
+          });
+          site.lastNotifiedAt = now;
+          mutated = true;
+        } catch (err) {
+          console.warn("[PermissionGuard:BG] Notification error:", err);
+        }
+      }
+    }
+
+    if (mutated) {
+      await chrome.storage.local.set({ [TRACKED_SITES_KEY]: trackedSites });
+    }
+
+    return { trackedSites, hygieneSettings, staleCount };
+  });
+}
+
+async function ensureHygieneAlarm() {
+  try {
+    const existing = await chrome.alarms.get(HYGIENE_ALARM_NAME);
+    if (!existing) {
+      chrome.alarms.create(HYGIENE_ALARM_NAME, {
+        periodInMinutes: HYGIENE_ALARM_PERIOD_MINUTES
+      });
+    }
+  } catch (err) {
+    console.warn("[PermissionGuard:BG] Failed to register hygiene alarm:", err);
+  }
+}
+
+chrome.runtime.onInstalled?.addListener(() => {
+  ensureHygieneAlarm();
+});
+
+chrome.runtime.onStartup?.addListener(() => {
+  ensureHygieneAlarm();
+});
+
+chrome.alarms?.onAlarm?.addListener((alarm) => {
+  if (alarm?.name === HYGIENE_ALARM_NAME) {
+    checkStaleSites({ forceNotify: false }).catch(() => {});
+  }
+});
+
+chrome.notifications?.onButtonClicked?.addListener((notificationId, buttonIndex) => {
+  if (!notificationId?.startsWith("stale|")) return;
+  const origin = notificationId.slice("stale|".length);
+
+  if (buttonIndex === 0) {
+    openSiteSettings(origin).catch(() => {});
+  } else if (buttonIndex === 1) {
+    snoozeTrackedSite(origin).catch(() => {});
+  }
+  chrome.notifications.clear(notificationId).catch(() => {});
+});
+
+chrome.notifications?.onClicked?.addListener((notificationId) => {
+  if (!notificationId?.startsWith("stale|")) return;
+  const origin = notificationId.slice("stale|".length);
+  openSiteSettings(origin).catch(() => {});
+  chrome.notifications.clear(notificationId).catch(() => {});
+});
 
 // ── Message Handler ────────────────────────────────────────────────────
 
@@ -872,6 +1144,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
 
         await notifyOverlayIfNeeded(tabId, enrichedEvent, null, senderTabUrl);
+
+        // Site Hygiene: record non-passive permission usage for this origin
+        if (scoreResult.permKey !== "permissions_query") {
+          const requestedPerms = normalizeApi(event).map((p) => p.permKey);
+          const parsedSite = parseHttpOrigin(senderTabUrl || event.pageUrl);
+          if (parsedSite) {
+            upsertTrackedSite({
+              origin: parsedSite.origin,
+              hostname: parsedSite.hostname,
+              permissionsToAdd: requestedPerms
+            }).catch(() => {});
+          }
+        }
 
         if (scoreResult.needsLlmVerification) {
           await runLayer3Verification(tabId, eventId, event, scoreResult, senderTabUrl);
@@ -949,10 +1234,125 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // Site Hygiene (Unused Site Permission Reminders) handlers
+  if (message.type === "PERM_GUARD_GRANTED_SNAPSHOT") {
+    const perms = Array.isArray(message.grantedPermissions) ? message.grantedPermissions : [];
+    if (perms.length === 0) {
+      sendResponse({ ok: true, skipped: true });
+      return false;
+    }
+    upsertTrackedSite({
+      origin: message.origin,
+      hostname: message.hostname,
+      permissionsToAdd: perms
+    })
+      .then((entry) => sendResponse({ ok: true, entry }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === "PERM_GUARD_GET_HYGIENE") {
+    enqueueHygieneStorage(async () => {
+      const { trackedSites, hygieneSettings } = await readHygieneState();
+      return {
+        ok: true,
+        trackedSites,
+        hygieneSettings,
+        staleCount: computeStaleCount(trackedSites, hygieneSettings)
+      };
+    })
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === "PERM_GUARD_UPDATE_HYGIENE_SETTINGS") {
+    enqueueHygieneStorage(async () => {
+      const { trackedSites, hygieneSettings } = await readHygieneState();
+      const updated = {
+        staleDays: Number.isFinite(Number(message.staleDays)) && Number(message.staleDays) > 0
+          ? Number(message.staleDays)
+          : hygieneSettings.staleDays,
+        notificationsEnabled:
+          typeof message.notificationsEnabled === "boolean"
+            ? message.notificationsEnabled
+            : hygieneSettings.notificationsEnabled
+      };
+      await chrome.storage.local.set({ [HYGIENE_SETTINGS_KEY]: updated });
+      return {
+        ok: true,
+        hygieneSettings: updated,
+        staleCount: computeStaleCount(trackedSites, updated)
+      };
+    })
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === "PERM_GUARD_SNOOZE_SITE") {
+    snoozeTrackedSite(message.origin)
+      .then((res) => sendResponse({ ok: true, ...res }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === "PERM_GUARD_REMOVE_TRACKED_SITE") {
+    removeTrackedSite(message.origin)
+      .then((res) => sendResponse({ ok: true, ...res }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === "PERM_GUARD_OPEN_SITE_SETTINGS") {
+    openSiteSettings(message.origin)
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === "PERM_GUARD_SIMULATE_STALE") {
+    (async () => {
+      await enqueueHygieneStorage(async () => {
+        const { trackedSites } = await readHygieneState();
+        const now = Date.now();
+        const keys = Object.keys(trackedSites);
+
+        if (keys.length > 0) {
+          const targetKey = keys[0];
+          trackedSites[targetKey] = {
+            ...trackedSites[targetKey],
+            lastVisited: now - 35 * DAY_MS,
+            snoozedUntil: 0,
+            lastNotifiedAt: 0
+          };
+        } else {
+          const sampleOrigin = "https://old-unused-site.example";
+          trackedSites[sampleOrigin] = {
+            origin: sampleOrigin,
+            hostname: "old-unused-site.example",
+            permissions: ["camera", "geolocation"],
+            firstSeen: now - 40 * DAY_MS,
+            lastVisited: now - 35 * DAY_MS,
+            snoozedUntil: 0,
+            lastNotifiedAt: 0
+          };
+        }
+        await chrome.storage.local.set({ [TRACKED_SITES_KEY]: trackedSites });
+      });
+
+      const res = await checkStaleSites({ forceNotify: true });
+      return { ok: true, ...res };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
   return false;
 });
 
-// ── Tab Lifecycle Cleanup ──────────────────────────────────────────────
+// ── Tab Lifecycle Cleanup & Activity Refresh ───────────────────────────
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   enqueueTabStorage(tabId, () =>
@@ -964,7 +1364,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   console.log(`[PermissionGuard:BG] Cleared events for closed tab ${tabId}`);
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "loading") {
     enqueueTabStorage(tabId, () =>
       Promise.all([
@@ -973,5 +1373,18 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
       ])
     ).catch(() => {});
     console.log(`[PermissionGuard:BG] Cleared events for navigating tab ${tabId}`);
+  } else if (changeInfo.status === "complete" && tab?.url) {
+    refreshTrackedSiteVisit(tab.url).catch(() => {});
   }
+});
+
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  chrome.tabs
+    .get(tabId)
+    .then((tab) => {
+      if (tab?.url) {
+        return refreshTrackedSiteVisit(tab.url);
+      }
+    })
+    .catch(() => {});
 });

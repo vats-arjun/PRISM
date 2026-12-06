@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Permission Guard</title>
+  <title>P.R.I.S.M. — Permission &amp; Risk Intelligence Security Monitor</title>
   <link rel="stylesheet" href="../terms-analyzer/termsCard.css">
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -11,7 +11,7 @@
   <div class="popup-wrap">
 
     <!-- ── Top Dashboard Tabs ────────────────────────────────── -->
-    <nav class="dash-tabs" role="tablist" aria-label="Permission Guard views">
+    <nav class="dash-tabs" role="tablist" aria-label="P.R.I.S.M. views">
       <button
         id="tab-btn-permissions"
         class="dash-tab active"
@@ -32,13 +32,23 @@
       >
         Terms &amp; Policy
       </button>
+      <button
+        id="tab-btn-hygiene"
+        class="dash-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-hygiene"
+      >
+        Site Hygiene <span id="tab-hygiene-badge" class="tab-badge tab-badge--caution hidden">0</span>
+      </button>
     </nav>
 
     <!-- ── Tab 1: Permissions Dashboard ──────────────────────── -->
     <section id="panel-permissions" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-permissions">
       <header class="pg-header">
         <div class="pg-header-top">
-          <span class="pg-logo">🛡 Permission Guard</span>
+          <span class="pg-logo" title="P.R.I.S.M. — Permission &amp; Risk Intelligence Security Monitor">🛡 P.R.I.S.M.</span>
           <span id="hdr-score-pill" class="score-pill score-pill--safe hidden">Safe</span>
         </div>
         <div class="pg-header-meta">
@@ -72,7 +82,7 @@
 
       <section id="settings-panel" class="sg-panel hidden" aria-label="Terms Analyzer settings">
         <p class="sg-backend-note">
-          AI clause analysis uses your Permission Guard backend (<code>localhost:4000</code>) and automatically falls back to the offline local analyzer when unavailable.
+          AI clause analysis uses your P.R.I.S.M. backend (<code>localhost:4000</code>) and automatically falls back to the offline local analyzer when unavailable.
         </p>
 
         <label class="sg-checkbox-row">
@@ -88,6 +98,39 @@
 
       <div id="card-root">
         <div class="sg-loading">Click <strong>Analyze Page</strong> or wait while reading terms &amp; privacy policy…</div>
+      </div>
+    </section>
+
+    <!-- ── Tab 3: Site Hygiene (Unused Site Reminders) ───────── -->
+    <section id="panel-hygiene" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-hygiene">
+      <div class="hygiene-controls">
+        <label class="hygiene-select-wrap" for="hygiene-stale-days">
+          <span>Unused after</span>
+          <select id="hygiene-stale-days">
+            <option value="7">7 days</option>
+            <option value="14">14 days</option>
+            <option value="30" selected>30 days</option>
+            <option value="60">60 days</option>
+          </select>
+        </label>
+        <label class="hygiene-toggle-wrap">
+          <input id="hygiene-notifications-toggle" type="checkbox" checked />
+          <span>Reminders</span>
+        </label>
+      </div>
+
+      <div id="hygiene-stale-section" class="hygiene-section">
+        <h2 class="hygiene-heading hygiene-heading--stale">Unused / Stale Sites</h2>
+        <div id="hygiene-stale-list" class="hygiene-list"></div>
+      </div>
+
+      <div id="hygiene-active-section" class="hygiene-section">
+        <h2 class="hygiene-heading">Active Tracked Sites</h2>
+        <div id="hygiene-active-list" class="hygiene-list"></div>
+      </div>
+
+      <div class="hygiene-footer">
+        <button id="btn-test-stale" class="hdr-btn" type="button">Test Stale Reminder</button>
       </div>
     </section>
 

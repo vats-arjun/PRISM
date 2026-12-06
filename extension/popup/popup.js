@@ -5,11 +5,14 @@ const STORAGE_KEY_AUTO_PROMPT = "scopeguard_auto_prompt";
 
 document.addEventListener("DOMContentLoaded", async () => {
   // ── Tab Navigation Elements ──────────────────────────────────
-  const tabBtnPerm   = document.getElementById("tab-btn-permissions");
-  const tabBtnTerms  = document.getElementById("tab-btn-terms");
-  const panelPerm    = document.getElementById("panel-permissions");
-  const panelTerms   = document.getElementById("panel-terms");
-  const tabPermBadge = document.getElementById("tab-perm-badge");
+  const tabBtnPerm       = document.getElementById("tab-btn-permissions");
+  const tabBtnTerms      = document.getElementById("tab-btn-terms");
+  const tabBtnHygiene    = document.getElementById("tab-btn-hygiene");
+  const panelPerm        = document.getElementById("panel-permissions");
+  const panelTerms       = document.getElementById("panel-terms");
+  const panelHygiene     = document.getElementById("panel-hygiene");
+  const tabPermBadge     = document.getElementById("tab-perm-badge");
+  const tabHygieneBadge  = document.getElementById("tab-hygiene-badge");
 
   // ── Tab 1: Permissions Elements ──────────────────────────────
   const listEl         = document.getElementById("event-list");
@@ -28,6 +31,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   const settingsStatus   = document.getElementById("settings-status");
   const termsAnalyzeBtn  = document.getElementById("terms-analyze-btn");
 
+  // ── Tab 3: Site Hygiene Elements ─────────────────────────────
+  const hygieneDaysSelect     = document.getElementById("hygiene-stale-days");
+  const hygieneNotifToggle    = document.getElementById("hygiene-notifications-toggle");
+  const hygieneStaleListEl    = document.getElementById("hygiene-stale-list");
+  const hygieneActiveListEl   = document.getElementById("hygiene-active-list");
+  const testStaleBtn          = document.getElementById("btn-test-stale");
+
   let activeTabObj = null;
   let tabId = null;
   let tabUrl = "";
@@ -39,21 +49,33 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function switchTab(target) {
     const isPerm = target === "permissions";
-    tabBtnPerm.classList.toggle("active", isPerm);
-    tabBtnTerms.classList.toggle("active", !isPerm);
-    tabBtnPerm.setAttribute("aria-selected", String(isPerm));
-    tabBtnTerms.setAttribute("aria-selected", String(!isPerm));
-    panelPerm.classList.toggle("hidden", !isPerm);
-    panelTerms.classList.toggle("hidden", isPerm);
+    const isTerms = target === "terms";
+    const isHygiene = target === "hygiene";
 
-    if (!isPerm && !termsInitialized) {
+    tabBtnPerm.classList.toggle("active", isPerm);
+    tabBtnTerms.classList.toggle("active", isTerms);
+    tabBtnHygiene.classList.toggle("active", isHygiene);
+
+    tabBtnPerm.setAttribute("aria-selected", String(isPerm));
+    tabBtnTerms.setAttribute("aria-selected", String(isTerms));
+    tabBtnHygiene.setAttribute("aria-selected", String(isHygiene));
+
+    panelPerm.classList.toggle("hidden", !isPerm);
+    panelTerms.classList.toggle("hidden", !isTerms);
+    panelHygiene.classList.toggle("hidden", !isHygiene);
+
+    if (isTerms && !termsInitialized) {
       termsInitialized = true;
       analyzeActiveTabTerms();
+    }
+    if (isHygiene) {
+      loadHygieneState();
     }
   }
 
   tabBtnPerm.addEventListener("click", () => switchTab("permissions"));
   tabBtnTerms.addEventListener("click", () => switchTab("terms"));
+  tabBtnHygiene.addEventListener("click", () => switchTab("hygiene"));
 
   // ── Identify Active Tab ──────────────────────────────────────
 
@@ -415,6 +437,225 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  // ── Tab 3: Site Hygiene Logic (DOM-safe via createElement/textContent) ──
+
+  const DAY_MS = 86400000;
+  const PERMISSION_LABELS = {
+    camera: "Camera",
+    microphone: "Microphone",
+    geolocation: "Location",
+    notifications: "Notifications",
+    clipboard: "Clipboard"
+  };
+
+  function createEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function formatDaysAgo(lastVisited, now) {
+    const days = Math.floor(Math.max(0, now - (lastVisited || now)) / DAY_MS);
+    if (days === 0) return "today";
+    if (days === 1) return "1d ago";
+    return `${days}d ago`;
+  }
+
+  function renderHygieneState({ trackedSites = {}, hygieneSettings = {}, staleCount = 0 } = {}) {
+    const staleDays = Number(hygieneSettings.staleDays) || 30;
+    const notificationsEnabled = hygieneSettings.notificationsEnabled !== false;
+
+    hygieneDaysSelect.value = String(staleDays);
+    hygieneNotifToggle.checked = notificationsEnabled;
+
+    if (staleCount > 0) {
+      tabHygieneBadge.textContent = String(staleCount);
+      tabHygieneBadge.className = "tab-badge tab-badge--caution";
+    } else {
+      tabHygieneBadge.className = "tab-badge tab-badge--caution hidden";
+    }
+
+    const now = Date.now();
+    const thresholdMs = staleDays * DAY_MS;
+    const staleSites = [];
+    const activeSites = [];
+
+    for (const site of Object.values(trackedSites || {})) {
+      if (!site || typeof site !== "object" || !site.origin) continue;
+      const isStale =
+        now - (site.lastVisited || 0) >= thresholdMs &&
+        now >= (site.snoozedUntil || 0);
+      if (isStale) {
+        staleSites.push(site);
+      } else {
+        activeSites.push(site);
+      }
+    }
+
+    staleSites.sort((a, b) => (a.lastVisited || 0) - (b.lastVisited || 0));
+    activeSites.sort((a, b) => (b.lastVisited || 0) - (a.lastVisited || 0));
+
+    // Render Stale Sites
+    hygieneStaleListEl.replaceChildren();
+    if (staleSites.length === 0) {
+      hygieneStaleListEl.appendChild(
+        createEl("p", "hygiene-empty", "No unused sites holding permissions right now.")
+      );
+    } else {
+      for (const site of staleSites) {
+        const card = createEl("div", "hygiene-card hygiene-card--stale");
+
+        const top = createEl("div", "hygiene-card-top");
+        top.appendChild(createEl("span", "hygiene-host", site.hostname || site.origin));
+        const daysUnused = Math.max(1, Math.floor((now - (site.lastVisited || 0)) / DAY_MS));
+        top.appendChild(createEl("span", "hygiene-age-pill", `Unused for ${daysUnused} days`));
+        card.appendChild(top);
+
+        const permsRow = createEl("div", "hygiene-perms");
+        for (const perm of site.permissions || []) {
+          permsRow.appendChild(
+            createEl("span", "hygiene-perm-pill", PERMISSION_LABELS[perm] || perm)
+          );
+        }
+        card.appendChild(permsRow);
+
+        card.appendChild(
+          createEl("p", "hygiene-tip", "Revoke permissions or clear site data to log out.")
+        );
+
+        const actions = createEl("div", "hygiene-actions");
+
+        const revokeBtn = createEl("button", "hdr-btn hdr-btn--danger", "Revoke / Log Out");
+        revokeBtn.type = "button";
+        revokeBtn.addEventListener("click", async () => {
+          await sendMessageAsync({
+            type: "PERM_GUARD_OPEN_SITE_SETTINGS",
+            origin: site.origin
+          });
+        });
+
+        const keepBtn = createEl("button", "hdr-btn", "Keep Active");
+        keepBtn.type = "button";
+        keepBtn.addEventListener("click", async () => {
+          const resp = await sendMessageAsync({
+            type: "PERM_GUARD_SNOOZE_SITE",
+            origin: site.origin
+          });
+          if (resp?.ok) renderHygieneState(resp);
+        });
+
+        const removeBtn = createEl("button", "hdr-btn hdr-btn--ghost", "Remove");
+        removeBtn.type = "button";
+        removeBtn.addEventListener("click", async () => {
+          const resp = await sendMessageAsync({
+            type: "PERM_GUARD_REMOVE_TRACKED_SITE",
+            origin: site.origin
+          });
+          if (resp?.ok) renderHygieneState(resp);
+        });
+
+        actions.appendChild(revokeBtn);
+        actions.appendChild(keepBtn);
+        actions.appendChild(removeBtn);
+        card.appendChild(actions);
+
+        hygieneStaleListEl.appendChild(card);
+      }
+    }
+
+    // Render Active Tracked Sites
+    hygieneActiveListEl.replaceChildren();
+    if (activeSites.length === 0) {
+      hygieneActiveListEl.appendChild(
+        createEl("p", "hygiene-empty", "No sites with granted permissions tracked yet.")
+      );
+    } else {
+      for (const site of activeSites) {
+        const card = createEl("div", "hygiene-card");
+
+        const top = createEl("div", "hygiene-card-top");
+        top.appendChild(createEl("span", "hygiene-host", site.hostname || site.origin));
+        top.appendChild(
+          createEl("span", "hygiene-last-used", `Last used ${formatDaysAgo(site.lastVisited, now)}`)
+        );
+        card.appendChild(top);
+
+        const bottom = createEl("div", "hygiene-active-bottom");
+        const permsRow = createEl("div", "hygiene-perms");
+        for (const perm of site.permissions || []) {
+          permsRow.appendChild(
+            createEl("span", "hygiene-perm-pill", PERMISSION_LABELS[perm] || perm)
+          );
+        }
+        bottom.appendChild(permsRow);
+
+        const miniActions = createEl("div", "hygiene-mini-actions");
+        const reviewBtn = createEl("button", "hdr-btn hdr-btn--ghost", "Review");
+        reviewBtn.type = "button";
+        reviewBtn.addEventListener("click", async () => {
+          await sendMessageAsync({
+            type: "PERM_GUARD_OPEN_SITE_SETTINGS",
+            origin: site.origin
+          });
+        });
+
+        const delBtn = createEl("button", "hdr-btn hdr-btn--ghost", "Remove");
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          const resp = await sendMessageAsync({
+            type: "PERM_GUARD_REMOVE_TRACKED_SITE",
+            origin: site.origin
+          });
+          if (resp?.ok) renderHygieneState(resp);
+        });
+
+        miniActions.appendChild(reviewBtn);
+        miniActions.appendChild(delBtn);
+        bottom.appendChild(miniActions);
+        card.appendChild(bottom);
+
+        hygieneActiveListEl.appendChild(card);
+      }
+    }
+  }
+
+  async function loadHygieneState() {
+    const resp = await sendMessageAsync({ type: "PERM_GUARD_GET_HYGIENE" });
+    if (resp?.ok) {
+      renderHygieneState(resp);
+    }
+  }
+
+  hygieneDaysSelect.addEventListener("change", async () => {
+    const resp = await sendMessageAsync({
+      type: "PERM_GUARD_UPDATE_HYGIENE_SETTINGS",
+      staleDays: Number(hygieneDaysSelect.value)
+    });
+    if (resp?.ok) {
+      await loadHygieneState();
+    }
+  });
+
+  hygieneNotifToggle.addEventListener("change", async () => {
+    await sendMessageAsync({
+      type: "PERM_GUARD_UPDATE_HYGIENE_SETTINGS",
+      notificationsEnabled: hygieneNotifToggle.checked
+    });
+  });
+
+  testStaleBtn.addEventListener("click", async () => {
+    testStaleBtn.disabled = true;
+    try {
+      const resp = await sendMessageAsync({ type: "PERM_GUARD_SIMULATE_STALE" });
+      if (resp?.ok) {
+        renderHygieneState(resp);
+      }
+    } finally {
+      testStaleBtn.disabled = false;
+    }
+  });
+
   // ── Initial Load & Live Listeners ────────────────────────────
 
   const key = `tabEvents_${tabId}`;
@@ -427,6 +668,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderTrustedState(localData.trustedDomains);
     renderEvents(sessionData[key] || []);
     autoPromptToggle.checked = Boolean(localData[STORAGE_KEY_AUTO_PROMPT]);
+    loadHygieneState();
   } catch (err) {
     console.error("[PermissionGuard:Popup]", err);
     listEl.innerHTML = '<p class="empty-state">Error loading events.</p>';
@@ -441,6 +683,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     if (area === "local" && changes[STORAGE_KEY_AUTO_PROMPT]) {
       autoPromptToggle.checked = Boolean(changes[STORAGE_KEY_AUTO_PROMPT].newValue);
+    }
+    if (area === "local" && (changes.trackedSites || changes.hygieneSettings)) {
+      loadHygieneState();
     }
   });
 });

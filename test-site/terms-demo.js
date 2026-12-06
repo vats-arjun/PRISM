@@ -31,7 +31,7 @@ function renderInstructions(scenario) {
 
   const infoEl = document.createElement("p");
   infoEl.textContent =
-    "Open the Permission Guard popup and switch to the 'Terms & Policy' tab (click 'Analyze Page' after changing scenarios), or enable 'Show brief automatically when checking I agree to Terms' in Settings and tick the checkbox on the left.";
+    "Open the P.R.I.S.M. popup and switch to the 'Terms & Policy' tab (click 'Analyze Page' after changing scenarios), or enable 'Show brief automatically when checking I agree to Terms' in Settings and tick the checkbox on the left.";
 
   previewRoot.appendChild(titleEl);
   previewRoot.appendChild(infoEl);

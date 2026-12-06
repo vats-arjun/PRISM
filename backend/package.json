@@ -1,7 +1,7 @@
 {
-  "name": "permission-guard-backend",
+  "name": "prism-backend",
   "version": "1.0.0",
-  "description": "Layer 3 semantic permission classifier backend for Permission Guard.",
+  "description": "Layer 3 semantic permission & terms analyzer backend for P.R.I.S.M. — Permission & Risk Intelligence Security Monitor.",
   "type": "module",
   "main": "server.js",
   "scripts": {

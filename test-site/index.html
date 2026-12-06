@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta id="meta-desc" name="description" content="A local test page for exercising every Permission Guard API interception hook.">
-  <title id="page-title">Permission Guard Test Page</title>
+  <meta id="meta-desc" name="description" content="A local test page for exercising every P.R.I.S.M. API interception hook.">
+  <title id="page-title">P.R.I.S.M. — Test Page</title>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -84,7 +84,7 @@
 
   <!-- Dynamic heading so the categorizer picks up the simulated type -->
   <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-    <h1 id="main-heading">Permission Guard Test Page</h1>
+    <h1 id="main-heading">P.R.I.S.M. Test Page</h1>
     <a href="terms-demo.html" style="font-size: 13px; font-weight: 600; color: #2563eb; text-decoration: none;">Open Terms &amp; Policy Demo →</a>
   </div>
   <p>Select a site type to simulate, then click the permission buttons and
@@ -103,7 +103,7 @@
     </select>
   </div>
   <p class="sim-hint">ℹ️ Changing the preset updates the page &lt;title&gt; and &lt;h1&gt; so the
-     Permission Guard categorizer sees the new context. Open a fresh popup after each change.</p>
+     P.R.I.S.M. categorizer sees the new context. Open a fresh popup after each change.</p>
 
   <!-- ── Test Buttons ────────────────────────────────────────────── -->
   <h2>Media &amp; Location</h2>
@@ -145,7 +145,7 @@
     // ── Site Preset Simulator ───────────────────────────────────────
 
     const PRESETS = {
-      default:       { title: "Permission Guard Test Page",          h1: "Permission Guard Test Page",          desc: "A local test page for exercising every Permission Guard API interception hook." },
+      default:       { title: "P.R.I.S.M. — Test Page",              h1: "P.R.I.S.M. Test Page",              desc: "A local test page for exercising every P.R.I.S.M. API interception hook." },
       news:          { title: "Daily Tech News & Blog",              h1: "Daily Tech News & Blog",              desc: "Latest technology articles and blog posts." },
       communication: { title: "Team Video Call & Meeting",           h1: "Team Video Call & Meeting",           desc: "Video conferencing and team chat platform." },
       maps:          { title: "City Maps & Live Delivery Tracker",   h1: "City Maps & Live Delivery Tracker",   desc: "Real-time maps, directions, and delivery tracking." },

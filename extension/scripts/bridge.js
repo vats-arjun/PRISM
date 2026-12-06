@@ -141,4 +141,54 @@
       } catch (_) {}
     }
   });
+
+  // ── Passive Granted-Permission Snapshot (Site Hygiene) ──────────────
+
+  async function reportGrantedPermissions() {
+    let isTopFrame = false;
+    try {
+      isTopFrame = window.self === window.top;
+    } catch (_) {
+      isTopFrame = false;
+    }
+    if (!isTopFrame) return;
+
+    const proto = window.location.protocol;
+    if (proto !== "http:" && proto !== "https:") return;
+    if (!navigator.permissions || typeof navigator.permissions.query !== "function") return;
+    if (!chrome.runtime?.id) return;
+
+    const permsToCheck = ["geolocation", "notifications", "camera", "microphone"];
+    const grantedPermissions = [];
+
+    for (const name of permsToCheck) {
+      try {
+        const status = await navigator.permissions.query({ name });
+        if (status?.state === "granted") {
+          grantedPermissions.push(name);
+        }
+      } catch (_) {
+        // Unsupported permission name on this browser/origin — skip quietly
+      }
+    }
+
+    if (grantedPermissions.length > 0 && chrome.runtime?.id) {
+      try {
+        chrome.runtime
+          .sendMessage({
+            type: "PERM_GUARD_GRANTED_SNAPSHOT",
+            origin: window.location.origin,
+            hostname: window.location.hostname,
+            grantedPermissions
+          })
+          .catch(() => {});
+      } catch (_) {}
+    }
+  }
+
+  if (document.readyState === "complete") {
+    setTimeout(reportGrantedPermissions, 150);
+  } else {
+    window.addEventListener("load", () => setTimeout(reportGrantedPermissions, 150), { once: true });
+  }
 })();

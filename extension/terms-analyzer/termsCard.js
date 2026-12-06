@@ -99,12 +99,12 @@ export function renderTermsCard(container, analysis, options = {}) {
       : '';
 
   container.innerHTML = `
-    <div class="sg-card" role="region" aria-label="ScopeGuard Terms Summary">
+    <div class="sg-card" role="region" aria-label="P.R.I.S.M. Terms Summary">
       <header class="sg-header">
         <div class="sg-brand">
           <span class="sg-shield" aria-hidden="true">🛡️</span>
           <div>
-            <div class="sg-title">ScopeGuard</div>
+            <div class="sg-title">P.R.I.S.M.</div>
             <div class="sg-subtitle">${escapeHtml(siteLabel)}</div>
           </div>
         </div>
